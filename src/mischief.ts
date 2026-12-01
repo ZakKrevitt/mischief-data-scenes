@@ -232,9 +232,11 @@ export async function poll(job: VideoJob, opts: ClientOptions = {}): Promise<Vid
     if (Date.now() > deadline) {
       throw new MischiefError(`Timed out waiting for job ${current.id}. It may still finish; poll ${current.polling_url}.`, undefined, undefined, current, "poll");
     }
-    await sleep(interval, opts.signal);
     const previous = current;
     try {
+      // Inside the try: an abort during the wait is tagged with the job too, so
+      // resumableJob(err) still returns it and the clip is resumed, not paid for twice.
+      await sleep(interval, opts.signal);
       // polling_url is absolute and may be on a regional host. If that host refuses the key,
       // fall back to the same job on the base API origin.
       current = await firstWorking(opts, [previous.polling_url, `/api/v1/videos/${previous.id}`], async (res) => (await res.json()) as VideoJob, 1);
@@ -269,7 +271,12 @@ export async function download(job: VideoJob, opts: ClientOptions = {}): Promise
   try {
     return await firstWorking(opts, candidates, async (res) => new Uint8Array(await res.arrayBuffer()));
   } catch (err) {
-    throw tagged(err, "download", job);
+    const e = tagged(err, "download", job);
+    if (!downloadExpired(e)) throw e;
+    throw new MischiefError(
+      `Job ${job.id} finished but its output is gone (${e.status}): outputs last about 24 hours. Generating it again is a new paid run.`,
+      e.status, e.body, e.job, "download", { cause: err },
+    );
   }
 }
 
@@ -322,10 +329,26 @@ export async function resume(jobOrId: VideoJob | string, opts: ClientOptions = {
 /**
  * The job to resume after a failure, or null when there is nothing to resume.
  * Poll and download errors return the job: call resume(job) instead of submitting again.
+ * A finished job whose output expired returns null (see downloadExpired): resuming it can
+ * never work. That job was billed, so count err.job (its usage.cost, or the price table)
+ * in the run's cost before submitting a fresh one.
  */
 export function resumableJob(err: unknown): VideoJob | null {
-  if (!(err instanceof MischiefError) || !err.job) return null;
+  if (!(err instanceof MischiefError) || !err.job || downloadExpired(err)) return null;
   return err.phase === "poll" || err.phase === "download" ? err.job : null;
+}
+
+/**
+ * True when a finished job's output is gone, about 24 hours after it completed: the job's
+ * expires_at has passed, or the download answered 410 Gone. The job was billed
+ * (billingOutcome says may_be_billed) and cannot be resumed; only a new, paid submit makes
+ * the clip again. A 404 alone is not taken as expired: it can be brief, and treating it as
+ * gone would pay twice for a clip that a later resume could still fetch.
+ */
+export function downloadExpired(err: unknown): boolean {
+  if (!(err instanceof MischiefError) || err.phase !== "download") return false;
+  if (err.status === 410) return true;
+  return err.job?.expires_at !== undefined && err.job.expires_at * 1000 < Date.now();
 }
 
 /**
