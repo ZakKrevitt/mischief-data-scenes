@@ -73,6 +73,8 @@ export class Queue {
         }
       } else if (r.outcome === "made" || r.outcome === "resumed") {
         this.guard.succeeded();
+      } else if (r.outcome === "busy") {
+        this.ctx.log(`${job.city.id} ${job.bucket}: another live process holds its lock (cache/locks/), so it was skipped for now.`);
       }
     } catch (err) {
       this.ctx.log(`${job.city.id} ${job.bucket}: ${(err as Error).message}`);

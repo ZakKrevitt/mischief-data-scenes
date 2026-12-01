@@ -99,7 +99,8 @@ export class Store {
 
   /**
    * Takes the lock for one clip, across processes (an exclusive create). Returns false when
-   * someone else holds it. A lock older than lockStaleMs is from a process that died: it is taken over.
+   * someone else holds it. A lock is taken over when the process that wrote it is gone (its pid
+   * no longer exists on this machine, as after a crash) or when it is older than lockStaleMs.
    */
   async lock(key: string): Promise<boolean> {
     const file = join(this.locks, `${key}.lock`);
@@ -111,7 +112,7 @@ export class Store {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
       const age = Date.now() - (await stat(file).catch(() => ({ mtimeMs: Date.now() }))).mtimeMs;
-      if (age < this.lockStaleMs) return false;
+      if (age < this.lockStaleMs && !(await holderIsDead(file))) return false;
       await unlink(file).catch(() => {});
       return this.lock(key);
     }
@@ -122,6 +123,23 @@ export class Store {
   }
 }
 let saves = 0;
+
+/** True when the lock file names a pid that no longer exists. Unreadable or pid-less files count as held. */
+async function holderIsDead(file: string): Promise<boolean> {
+  let pid: unknown;
+  try {
+    pid = (JSON.parse(await readFile(file, "utf8")) as { pid?: unknown }).pid;
+  } catch {
+    return false;
+  }
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
 
 /** What a clip has cost or may have cost; failures that were not billed count 0. */
 export function spentUsd(e: ClipEntry): number {

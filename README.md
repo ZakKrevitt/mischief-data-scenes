@@ -44,10 +44,11 @@ Needs Node 20.12 or newer and ffmpeg.
 git clone https://github.com/ZakKrevitt/mischief-data-scenes && cd mischief-data-scenes
 npm install
 cp .env.example .env                    # then paste your key from openrouter.ai/settings/keys
-npm run make-still -- samples/square    # the sample photo, one image call, about $0.14
 npm run weather                         # the bucket right now (free)
 npm run serve                           # http://localhost:4180, admin at /admin
 ```
+
+`samples/square.png` is committed, so no image call is needed. `npm run make-still -- samples/<name>` makes a new photo from `samples/<name>.still.txt` (one image call, about $0.14) and skips a file that exists.
 
 The first visit shows the photo and queues the loop for the current weather. About 20 to 40 seconds later the page swaps in the loop by itself. Every later visit in that weather gets the cached loop.
 
@@ -107,7 +108,7 @@ Edit any prompt freely: it changes the key, so only that bucket is made again, o
 ## How it never pays twice
 
 - One record file per clip under `cache/entries/`, written before polling starts. The server and a `fill` can run at the same time.
-- A lock file per clip (an exclusive create). A second request, tab or process for the same clip gets "busy" instead of a second submit. A lock older than 15 minutes is from a process that died and is taken over.
+- A lock file per clip (an exclusive create). A second request, tab or process for the same clip gets "busy" instead of a second submit. A lock is taken over at once when the process that wrote it is gone (a crash or kill), so the next server start resumes the saved job, and after 15 minutes in any case.
 - A clip left submitted by a crash is resumed by its job id when the server starts or the next fill runs. A clip that downloaded but failed in ffmpeg is finished from the saved file.
 - A failed clip is not retried on its own. A bad key, no credits or a rate limit is not recorded against the clip, so it is tried again once the account is fixed.
 - The queue stops at a bad key, no credits or an outage (`createBatchGuard`). `fill` runs at most 3 clips at once.

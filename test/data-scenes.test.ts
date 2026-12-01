@@ -1,7 +1,7 @@
 // Offline tests for the kit: fetch is a fake OpenRouter and a fake Open-Meteo, so nothing is billed.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -169,6 +169,25 @@ test("a lock left by a dead process is taken over after it goes stale", async ()
   const old = new Date(Date.now() - 60 * 60_000);
   utimesSync(join(store.locks, `${key}.lock`), old, old);
   assert.equal((await generate(ctx, city, "snow-day")).outcome, "made");
+});
+
+test("after a crash, a lock whose process is gone is taken over at once and the job resumes without a new submit", async () => {
+  const { ctx, city, store } = await setup();
+  fake({ pollFail: true });
+  const first = await generate({ ...ctx, client: { ...fast, timeoutMs: 30 } }, city, "storm-day");
+  assert.equal(first.entry!.state, "submitted");
+  const lockFile = join(store.locks, `${first.entry!.key}.lock`);
+  // A live holder (this test's parent process) keeps the lock.
+  writeFileSync(lockFile, JSON.stringify({ pid: process.ppid, at: new Date().toISOString() }));
+  fake();
+  assert.equal((await generate(ctx, city, "storm-day")).outcome, "busy");
+  // The process that crashed mid-poll: a pid that has exited.
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid!;
+  writeFileSync(lockFile, JSON.stringify({ pid: dead, at: new Date().toISOString() }));
+  const calls = fake();
+  const r = await generate(ctx, city, "storm-day");
+  assert.equal(r.outcome, "resumed");
+  assert.equal(posts(calls), 0);
 });
 
 test("an interrupted clip resumes by its job id, never a new submit", async () => {

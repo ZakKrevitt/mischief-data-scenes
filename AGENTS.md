@@ -29,7 +29,7 @@ Prices from OpenRouter on 2026-12-01. Each clip's reported cost (`usage.cost`) a
 
 - A page view never waits on a generation and never submits one itself. A miss only adds the clip to the queue.
 - The clip key is sha256 over the photo bytes plus the model, prompt (trimmed), duration, resolution, loop mode and a format number. The prompt is the weather line plus the time line.
-- Take the clip's lock before submitting, re-read the record under the lock, and write the job id before polling. Release the lock in `finally`.
+- Take the clip's lock before submitting, re-read the record under the lock, and write the job id before polling. Release the lock in `finally`. A lock whose pid no longer exists is stale at once (a crash), otherwise after 15 minutes; this assumes one machine shares the cache folder, so use a real lease (a database row or blob lease) when several hosts share it.
 - An entry is `completed` only once the loop and poster are written. A poll, download or ffmpeg failure leaves it `submitted`, and the next attempt resumes it (reusing `cache/tmp/<key>.raw.mp4` when it is there). An expired job (410) is marked failed and may have been billed.
 - Do not record a 401, 402, 403 or 429 on submit against the clip: it says nothing about the clip.
 - Never retry a failed clip automatically. `--retry-failed` is the only way.
