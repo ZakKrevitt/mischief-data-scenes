@@ -21,6 +21,8 @@ import { makeGif } from "../src/app/media.ts";
 import { Store } from "../src/app/store.ts";
 import { isBucket } from "../src/app/weather.ts";
 
+// The fill runs in its own process and loads .env itself; this one reads SCENES_CACHE_DIR below, so load it here too.
+if (existsSync(".env")) process.loadEnvFile(".env");
 const { values } = parseArgs({ options: { bucket: { type: "string", default: "rain-day" } } });
 const bucket = values.bucket!;
 if (!isBucket(bucket)) throw new Error(`Unknown bucket ${bucket}.`);

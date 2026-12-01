@@ -190,6 +190,17 @@ test("after a crash, a lock whose process is gone is taken over at once and the 
   assert.equal(posts(calls), 0);
 });
 
+test("two cities with the same photo and prompts share one clip and pay once", async () => {
+  const { ctx, city } = await setup();
+  const twin = { ...city, id: "twin", name: "Twin" };
+  const calls = fake({ slowPolls: 2 });
+  const [a, b] = await Promise.all([generate(ctx, city, "fog-night"), generate(ctx, twin, "fog-night")]);
+  assert.equal(posts(calls), 1);
+  assert.deepEqual([a.outcome, b.outcome].sort(), ["busy", "made"]);
+  fake();
+  assert.equal((await generate(ctx, twin, "fog-night")).outcome, "ready");
+});
+
 test("an interrupted clip resumes by its job id, never a new submit", async () => {
   const { ctx, city } = await setup();
   fake({ pollFail: true });
