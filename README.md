@@ -2,7 +2,9 @@
 
 A city photo whose motion follows the live weather. The server reads the current weather from [Open-Meteo](https://open-meteo.com) (free, no key), picks one of 14 buckets (clear, cloudy, rain, storm, fog, snow or windy, by day or night), and shows that bucket's loop, made once with [tbc/mischief-1](https://openrouter.ai/tbc/mischief-1) and served to every visitor after that.
 
-<!-- DEMO: the paid demo run adds media/bergen-rain-day.gif here, with its real cost and wall time. -->
+![The sample square in its rain-by-day loop](media/bergen-rain-day.gif)
+
+The sample square (`samples/square.png`) in its rain-by-day loop: one 3 s 480p clip for $0.015, played as a 6 s ping-pong. The page itself makes 5 s clips.
 
 A city costs at most 14 clips, ever: $0.35 at 5 s and 480p. A page view never waits on a generation or pays for one.
 

@@ -4,9 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weather scene</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #15171b;
@@ -17,11 +14,12 @@
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
+  p { text-wrap: pretty; }
   html, body { margin: 0; height: 100%; }
   body {
     background: var(--bg);
     color: var(--fg);
-    font: 400 16px/1.5 "Instrument Sans", system-ui, sans-serif;
+    font: 400 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     display: grid;
     grid-template-rows: auto auto;
     align-content: center;
