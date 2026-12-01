@@ -1,0 +1,26 @@
+{
+  "name": "mischief-data-scenes",
+  "version": "0.1.0",
+  "description": "A city photo whose motion follows the live weather: one cached tbc/mischief-1 loop per city and weather bucket",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20.12" },
+  "scripts": {
+    "serve": "tsx src/app/cli.ts serve",
+    "weather": "tsx src/app/cli.ts weather",
+    "fill": "tsx src/app/cli.ts fill",
+    "status": "tsx src/app/cli.ts status",
+    "make-still": "tsx scripts/make-still.ts",
+    "test-run": "tsx scripts/test-run.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check-keys": "bash scripts/check-keys.sh",
+    "prepare": "git config core.hooksPath .githooks || true"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
