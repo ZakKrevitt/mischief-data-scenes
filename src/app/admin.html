@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scene clips and spend</title>
+<style>
+  :root {
+    --bg: #15171b;
+    --fg: #f2eee6;
+    --muted: #b9b3a7;
+    --line: #2c2f36;
+    --bad: #ff8a73;
+    --focus: #e8c27a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  p { text-wrap: pretty; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  ::selection { background: var(--fg); color: var(--bg); }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 32px; margin-bottom: 24px; }
+  h1 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.01em; }
+  .total { font-size: 1.125rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  h2 { font-size: 1rem; font-weight: 600; margin: 32px 0 8px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 500; color: var(--muted); }
+  td.num, th.num { text-align: right; }
+  .failed { color: var(--bad); }
+  .err { color: var(--muted); font-size: 0.875rem; max-width: 40ch; }
+  a { color: var(--focus); text-underline-offset: 3px; }
+  a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .empty { color: var(--muted); padding: 16px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Scene clips</h1>
+    <span class="total" id="total"></span>
+  </header>
+  <p class="note" id="mode"></p>
+  <h2>Cities</h2>
+  <div class="scroll"><table><thead><tr><th>City</th><th class="num">Buckets ready</th></tr></thead><tbody id="coverage"></tbody></table></div>
+  <h2>Every clip</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>City</th><th>Weather</th><th>State</th><th class="num">Cost</th><th class="num">Wall time</th><th>Made</th><th>Loop</th></tr></thead>
+    <tbody id="clips"></tbody>
+  </table></div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const token = new URLSearchParams(location.search).get("token");
+  const money = (n) => "$" + n.toFixed(3);
+  const cell = (text, cls) => {
+    const td = document.createElement("td");
+    td.textContent = text;
+    if (cls) td.className = cls;
+    return td;
+  };
+
+  async function load() {
+    const res = await fetch("/api/admin" + (token ? "?token=" + encodeURIComponent(token) : ""));
+    const data = await res.json();
+    if (!res.ok) {
+      $("mode").textContent = data.error;
+      return;
+    }
+    $("total").textContent = "Spent so far " + money(data.totalUsd);
+    const parts = [data.generateOnMiss ? "Page views queue a missing loop (at most 14 per city, ever)." : "Page views never queue a loop; fill buckets with npm run fill."];
+    if (data.queue.size) parts.push(data.queue.size + " in the queue.");
+    if (data.queue.stopped) parts.push("The queue stopped: " + data.queue.stopped);
+    $("mode").textContent = parts.join(" ");
+
+    const coverage = $("coverage");
+    coverage.replaceChildren(...data.coverage.map((c) => {
+      const tr = document.createElement("tr");
+      tr.append(cell(c.name), cell(c.ready + " of " + c.of, "num"));
+      return tr;
+    }));
+
+    const clips = $("clips");
+    if (!data.clips.length) {
+      const tr = document.createElement("tr");
+      const td = cell("No clips yet. Open the scene page, or run npm run fill.", "empty");
+      td.colSpan = 7;
+      tr.append(td);
+      clips.replaceChildren(tr);
+      return;
+    }
+    clips.replaceChildren(...data.clips.slice().reverse().map((c) => {
+      const tr = document.createElement("tr");
+      const state = cell(c.state, c.state === "failed" ? "failed" : "");
+      if (c.error) {
+        const err = document.createElement("div");
+        err.className = "err";
+        err.textContent = c.error;
+        state.append(err);
+      }
+      const cost = money(c.spentUsd) + (c.estimated && c.spentUsd > 0 ? " est." : "");
+      const loop = document.createElement("td");
+      if (c.clip) {
+        const a = document.createElement("a");
+        a.href = c.clip;
+        a.textContent = "Open";
+        loop.append(a);
+      }
+      tr.append(cell(c.city), cell(c.label), state, cell(cost, "num"), cell(c.wallTimeS === null ? "" : c.wallTimeS + " s", "num"), cell(new Date(c.at).toLocaleString()), loop);
+      return tr;
+    }));
+  }
+  load();
+  setInterval(load, 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "cities": [
+    { "id": "bergen", "name": "Pastel square, Bergen weather", "lat": 60.39, "lon": 5.32, "image": "samples/square.png" }
+  ],
+  "weather": {
+    "clear": "The camera stays still. Bright sun, the fountain water sparkles, the leaves stir slightly, the robot sweeps slowly.",
+    "cloudy": "The camera stays still. Soft clouds drift slowly across the sky, the light dims and brightens gently, the fountain trickles.",
+    "rain": "The camera stays still. Light rain falls, fine rain streaks in the air, ripples spread in the fountain and the puddles, the cobbles turn wet and reflective.",
+    "storm": "The camera stays still. Heavy rain sweeps across the square, the trees bend in strong gusts, a distant flash of lightning brightens the clouds.",
+    "fog": "The camera stays still. Soft fog drifts slowly across the square, the far buildings fade in and out of the mist.",
+    "snow": "The camera stays still. Snowflakes fall slowly and settle on the roofs, the trees and the bench.",
+    "windy": "The camera stays still. Strong wind sways the trees, leaves blow across the square, the awnings flap, clouds race across the sky."
+  },
+  "time": {
+    "day": "",
+    "night": "Night is falling: the sky darkens to deep blue, the windows and the lamppost glow warm yellow."
+  },
+  "duration": 5,
+  "resolution": "480p",
+  "loop": "pingpong",
+  "windyKmh": 35
+}
