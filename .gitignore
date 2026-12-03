@@ -6,3 +6,4 @@ media/probe/
 *.log
 .DS_Store
 cache/
+/node_modules

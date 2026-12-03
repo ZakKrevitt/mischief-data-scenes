@@ -398,6 +398,35 @@ test("concurrent stale lock recovery grants one owner", async () => {
   await contenders[results.indexOf(true)]!.unlock("old");
 });
 
+test("concurrent recovery survives a crashed guard owner without duplicating the lock", async () => {
+  const { store } = await setup();
+  const file = join(store.locks, "crashed.lock");
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid!;
+  writeFileSync(file, JSON.stringify({ pid: dead }));
+  mkdirSync(`${file}.recovery`);
+  writeFileSync(join(`${file}.recovery`, `${dead}-00000000-0000-4000-8000-000000000000`), "");
+  const contenders = Array.from({ length: 20 }, () => new Store(store.dir));
+  const results = await Promise.all(contenders.map((s) => s.lock("crashed")));
+  assert.equal(results.filter(Boolean).length, 1);
+  await contenders[results.indexOf(true)]!.unlock("crashed");
+});
+
+test("an empty abandoned guard recovers but a live guard owner stays exclusive", async () => {
+  const { store } = await setup();
+  const file = join(store.locks, "empty.lock");
+  writeFileSync(file, JSON.stringify({ pid: 2147483647 }));
+  mkdirSync(`${file}.recovery`);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(`${file}.recovery`, old, old);
+  assert.equal(await store.lock("empty"), true);
+  await store.unlock("empty");
+  writeFileSync(file, JSON.stringify({ pid: 2147483647 }));
+  mkdirSync(`${file}.recovery`);
+  writeFileSync(join(`${file}.recovery`, `${process.pid}-00000000-0000-4000-8000-000000000000`), "");
+  utimesSync(`${file}.recovery`, old, old);
+  assert.equal(await store.lock("empty"), false);
+});
+
 
 test("admin coverage counts distinct buckets while retaining every bill", async () => {
   const { ctx, store, city } = await setup();

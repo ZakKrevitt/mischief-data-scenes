@@ -11,4 +11,6 @@ These fixes preserve the committed demo media and existing saved outputs. No pai
 | 68 | 3 | 2 | 6 | AGENTS.md instructs running `npm run probe`, which does not exist in package.json. |
 | 69 | 3 | 3 | 9 | adminData() counts all completed entries per city instead of distinct completed buckets. |
 
-Verification: 45 offline tests passed; TypeScript typecheck passed. Tests use local fixtures or mocked provider responses. Existing demo artifacts are unchanged.
+Verification: 47 offline tests passed; TypeScript typecheck passed. Tests use local fixtures or mocked provider responses. Existing demo artifacts are unchanged.
+
+Review follow-up: recovery guards contain a unique process owner before atomic publication. Dead-owner and empty abandoned guards recover; concurrent callers still grant exactly one clip lock. This review bug scores frequency 2 × impact 8 = 16. Local dependency symlinks are untracked and ignored.
