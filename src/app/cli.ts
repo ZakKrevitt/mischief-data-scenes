@@ -69,7 +69,7 @@ async function main() {
         for (const e of await store.all()) {
           if (e.state !== "submitted") continue;
           const city = config.cities.find((c) => c.id === e.city);
-          if (city) await queue.add(city, e.bucket);
+          if (city) await queue.add(city, e.bucket, e);
         }
       }
       const port = Number(process.env.PORT ?? 4180);

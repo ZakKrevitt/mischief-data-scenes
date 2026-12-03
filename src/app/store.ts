@@ -104,17 +104,31 @@ export class Store {
    */
   async lock(key: string): Promise<boolean> {
     const file = join(this.locks, `${key}.lock`);
-    try {
+    const create = async () => {
       const fh = await open(file, "wx");
-      await fh.writeFile(JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
-      await fh.close();
+      try { await fh.writeFile(JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); }
+      finally { await fh.close(); }
+    };
+    try {
+      await create();
       return true;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-      const age = Date.now() - (await stat(file).catch(() => ({ mtimeMs: Date.now() }))).mtimeMs;
-      if (age < this.lockStaleMs && !(await holderIsDead(file))) return false;
-      await unlink(file).catch(() => {});
-      return this.lock(key);
+      // Serialize stale-lock recovery too: a second reaper must not unlink the first's new lock.
+      const recovery = `${file}.recovery`;
+      let guard;
+      try { guard = await open(recovery, "wx"); }
+      catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") return false; throw e; }
+      try {
+        const age = Date.now() - (await stat(file).catch(() => ({ mtimeMs: Date.now() }))).mtimeMs;
+        if (age < this.lockStaleMs && !(await holderIsDead(file))) return false;
+        await unlink(file).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+        try { await create(); return true; }
+        catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") return false; throw e; }
+      } finally {
+        await guard.close();
+        await unlink(recovery);
+      }
     }
   }
 

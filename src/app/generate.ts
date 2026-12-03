@@ -70,9 +70,12 @@ export async function plan(ctx: GenerateContext, city: City, bucket: Bucket): Pr
   return { key, image, prompt };
 }
 
-export async function generate(ctx: GenerateContext, city: City, bucket: Bucket, opts: { retryFailed?: boolean } = {}): Promise<{ outcome: Outcome; entry: ClipEntry | null; error?: unknown }> {
+export async function generate(ctx: GenerateContext, city: City, bucket: Bucket, opts: { retryFailed?: boolean; resumeKey?: string } = {}): Promise<{ outcome: Outcome; entry: ClipEntry | null; error?: unknown }> {
   const { store, config, log } = ctx;
-  const p = await plan(ctx, city, bucket);
+  const saved = opts.resumeKey ? await store.get(opts.resumeKey) : null;
+  // Recovery uses the saved identity and settings. It must never turn a missing job into a new submit.
+  if (opts.resumeKey && saved?.state !== "submitted") return { outcome: "kept-failed", entry: saved };
+  const p = saved ? { key: saved.key, image: saved.image, prompt: saved.prompt } : await plan(ctx, city, bucket);
   const existing = await store.get(p.key);
   if (existing?.state === "completed") return { outcome: "ready", entry: existing };
   if (existing?.state === "failed" && !opts.retryFailed) return { outcome: "kept-failed", entry: existing };
@@ -85,7 +88,9 @@ export async function generate(ctx: GenerateContext, city: City, bucket: Bucket,
   let entry = await store.get(p.key);
   try {
     if (entry?.state === "completed") return { outcome: "ready", entry };
+    if (entry?.state === "failed" && !opts.retryFailed) return { outcome: "kept-failed", entry };
     const resuming = entry?.state === "submitted" && Boolean(entry.jobId);
+    if (opts.resumeKey && !resuming) return { outcome: "kept-failed", entry };
     if (!resuming) {
       entry = {
         key: p.key,
@@ -102,14 +107,16 @@ export async function generate(ctx: GenerateContext, city: City, bucket: Bucket,
         at: new Date().toISOString(),
       };
       let job: VideoJob;
+      let preparedOk = false;
       try {
         const prepared = await prepare(resolve(ctx.root, p.image), join(store.tmp, `${p.key}.png`));
         if (prepared.padded) entry.padded = true;
+        preparedOk = true;
         job = await submit({ image: prepared.file, prompt: p.prompt, duration: config.duration, resolution: config.resolution }, ctx.client);
       } catch (err) {
         entry.state = "failed";
         entry.error = (err as Error).message;
-        entry.billing = billingOutcome(err);
+        entry.billing = preparedOk ? billingOutcome(err) : "not_billed";
         // A bad key, no credits or a rate limit is about the account, not this clip: do not
         // record it, so the next view or fill tries again once it is fixed.
         if (!shouldStopBatch(err) && (err as { status?: number }).status !== 429) await store.put(entry);
@@ -137,7 +144,7 @@ export async function generate(ctx: GenerateContext, city: City, bucket: Bucket,
       }
       const mp4 = `${city.id}-${bucket}-${p.key}.mp4`;
       const poster = `${city.id}-${bucket}-${p.key}.jpg`;
-      await finish(raw, { mp4: join(store.clips, mp4), poster: join(store.clips, poster) }, config.loop);
+      await finish(raw, { mp4: join(store.clips, mp4), poster: join(store.clips, poster) }, e.loop);
       Object.assign(e, { state: "completed", mp4, poster, wallTimeS: Math.round((Date.now() - started) / 100) / 10 });
       delete e.pollingUrl;
       delete e.error;

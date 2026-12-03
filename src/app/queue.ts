@@ -10,9 +10,10 @@ import { createBatchGuard } from "../mischief.ts";
 import type { City } from "./config.ts";
 import { generate, plan, type GenerateContext } from "./generate.ts";
 import type { Bucket } from "./weather.ts";
+import type { ClipEntry } from "./store.ts";
 
 export class Queue {
-  private waiting: { city: City; bucket: Bucket; key: string }[] = [];
+  private waiting: { city: City; bucket: Bucket; key: string; resumeKey?: string }[] = [];
   private queued = new Set<string>();
   private running = 0;
   private idleWaiters: (() => void)[] = [];
@@ -22,14 +23,14 @@ export class Queue {
   constructor(private ctx: GenerateContext, private concurrency = 1) {}
 
   /** Adds a clip if it is not ready, not queued and not failed. Returns whether it was added. */
-  async add(city: City, bucket: Bucket): Promise<boolean> {
+  async add(city: City, bucket: Bucket, saved?: ClipEntry): Promise<boolean> {
     if (this.guard.stopped) return false;
-    const { key } = await plan(this.ctx, city, bucket);
+    const { key } = saved ?? await plan(this.ctx, city, bucket);
     if (this.queued.has(key)) return false;
     const entry = await this.ctx.store.get(key);
     if (entry?.state === "completed" || entry?.state === "failed") return false;
     this.queued.add(key);
-    this.waiting.push({ city, bucket, key });
+    this.waiting.push({ city, bucket, key, resumeKey: saved?.key });
     this.pump();
     return true;
   }
@@ -61,10 +62,10 @@ export class Queue {
     }
   }
 
-  private async run(job: { city: City; bucket: Bucket; key: string }): Promise<void> {
+  private async run(job: { city: City; bucket: Bucket; key: string; resumeKey?: string }): Promise<void> {
     if (this.guard.stopped) return;
     try {
-      const r = await generate(this.ctx, job.city, job.bucket);
+      const r = await generate(this.ctx, job.city, job.bucket, { resumeKey: job.resumeKey });
       if (r.outcome === "failed") {
         if (this.guard.failed(r.error)) {
           this.stoppedReason = (r.error as Error).message;
