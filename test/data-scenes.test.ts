@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { validateConfig, promptFor, imageFor, type Config } from "../src/app/config.ts";
 import { generate, plan, type Finisher, type GenerateContext, type Preparer } from "../src/app/generate.ts";
 import { Queue } from "../src/app/queue.ts";
-import { handler } from "../src/app/server.ts";
+import { adminData, handler } from "../src/app/server.ts";
 import { Store } from "../src/app/store.ts";
 import { ALL_BUCKETS, bucketFor, weatherCache, weatherFor, type Reading } from "../src/app/weather.ts";
 import { probe } from "../src/app/media.ts";
@@ -350,3 +350,94 @@ function mkdirAndWrite(): string {
   writeFileSync(join(dir, "c.mp4"), CLIP);
   return dir;
 }
+
+
+test("startup recovery keeps the saved key and settings after configuration changes", async () => {
+  const { ctx, city, store, config } = await setup();
+  fake({ pollFail: true });
+  const first = await generate({ ...ctx, client: { ...fast, timeoutMs: 5 } }, city, "rain-day");
+  assert.equal(first.entry?.state, "submitted");
+  const saved = first.entry!;
+  config.duration = 3;
+  config.weather.rain = "new prompt";
+  const calls = fake();
+  const queue = new Queue(ctx);
+  await queue.add(city, saved.bucket, saved); await queue.idle();
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0);
+  assert.equal((await store.get(saved.key))?.state, "completed");
+  assert.equal((await store.get(saved.key))?.duration, 5);
+  assert.equal((await store.all()).length, 1);
+});
+
+test("a failed entry discovered under the lock is never automatically resubmitted", async () => {
+  const { ctx, city, store } = await setup();
+  const calls = fake({ submitStatus: 400 });
+  await generate(ctx, city, "rain-day");
+  const actualGet = store.get.bind(store); let reads = 0;
+  store.get = async (key) => ++reads === 1 ? null : actualGet(key);
+  const result = await generate(ctx, city, "rain-day");
+  assert.equal(result.outcome, "kept-failed");
+  assert.equal(calls.filter((c) => c.method === "POST").length, 1);
+});
+
+test("a local image preparation failure is unbilled", async () => {
+  const { ctx, city } = await setup();
+  const calls = fake();
+  const result = await generate({ ...ctx, prepare: () => { throw new Error("ffmpeg missing"); } }, city, "rain-day");
+  assert.equal(result.entry?.billing, "not_billed");
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0);
+});
+
+test("concurrent stale lock recovery grants one owner", async () => {
+  const { store } = await setup();
+  const file = join(store.locks, "old.lock");
+  writeFileSync(file, JSON.stringify({ pid: 2147483647 }));
+  const contenders = Array.from({ length: 20 }, () => new Store(store.dir));
+  const results = await Promise.all(contenders.map((s) => s.lock("old")));
+  assert.equal(results.filter(Boolean).length, 1);
+  await contenders[results.indexOf(true)]!.unlock("old");
+});
+
+test("concurrent recovery survives a crashed guard owner without duplicating the lock", async () => {
+  const { store } = await setup();
+  const file = join(store.locks, "crashed.lock");
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid!;
+  writeFileSync(file, JSON.stringify({ pid: dead }));
+  mkdirSync(`${file}.recovery`);
+  writeFileSync(join(`${file}.recovery`, `${dead}-00000000-0000-4000-8000-000000000000`), "");
+  const contenders = Array.from({ length: 20 }, () => new Store(store.dir));
+  const results = await Promise.all(contenders.map((s) => s.lock("crashed")));
+  assert.equal(results.filter(Boolean).length, 1);
+  await contenders[results.indexOf(true)]!.unlock("crashed");
+});
+
+test("an empty abandoned guard recovers but a live guard owner stays exclusive", async () => {
+  const { store } = await setup();
+  const file = join(store.locks, "empty.lock");
+  writeFileSync(file, JSON.stringify({ pid: 2147483647 }));
+  mkdirSync(`${file}.recovery`);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(`${file}.recovery`, old, old);
+  assert.equal(await store.lock("empty"), true);
+  await store.unlock("empty");
+  writeFileSync(file, JSON.stringify({ pid: 2147483647 }));
+  mkdirSync(`${file}.recovery`);
+  writeFileSync(join(`${file}.recovery`, `${process.pid}-00000000-0000-4000-8000-000000000000`), "");
+  utimesSync(`${file}.recovery`, old, old);
+  assert.equal(await store.lock("empty"), false);
+});
+
+
+test("admin coverage counts distinct buckets while retaining every bill", async () => {
+  const { ctx, store, city } = await setup();
+  const original = globalThis.fetch;
+  try {
+    fake();
+    await generate(ctx, city, "clear-day");
+    const [entry] = await store.all();
+    await store.put({ ...entry!, key: "second-recipe" });
+    const data = await adminData({ ctx, queue: null, weather: async () => { throw new Error("unused in admin"); }, generateOnMiss: false });
+    assert.equal(data.coverage[0]!.ready, 1);
+    assert.equal(data.clips.length, 2);
+  } finally { globalThis.fetch = original; }
+});

@@ -11,9 +11,9 @@
  * Swap this file for blob storage in production; the rest only calls these functions.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MISCHIEF_MODEL, type Duration, type Resolution } from "../mischief.ts";
 import type { LoopMode } from "./media.ts";
@@ -104,17 +104,29 @@ export class Store {
    */
   async lock(key: string): Promise<boolean> {
     const file = join(this.locks, `${key}.lock`);
-    try {
+    const create = async () => {
       const fh = await open(file, "wx");
-      await fh.writeFile(JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
-      await fh.close();
+      try { await fh.writeFile(JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); }
+      finally { await fh.close(); }
+    };
+    try {
+      await create();
       return true;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-      const age = Date.now() - (await stat(file).catch(() => ({ mtimeMs: Date.now() }))).mtimeMs;
-      if (age < this.lockStaleMs && !(await holderIsDead(file))) return false;
-      await unlink(file).catch(() => {});
-      return this.lock(key);
+      // Serialize stale-lock recovery too: a second reaper must not unlink the first's new lock.
+      const recovery = `${file}.recovery`;
+      const release = await recoveryGuard(recovery);
+      if (!release) return false;
+      try {
+        const age = Date.now() - (await stat(file).catch(() => ({ mtimeMs: Date.now() }))).mtimeMs;
+        if (age < this.lockStaleMs && !(await holderIsDead(file))) return false;
+        await unlink(file).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+        try { await create(); return true; }
+        catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") return false; throw e; }
+      } finally {
+        await release();
+      }
     }
   }
 
@@ -124,6 +136,57 @@ export class Store {
 }
 let saves = 0;
 
+/** A directory cannot be removed while its unique owner file exists. Reapers remove only the
+ * dead owner's exact file, so a delayed reaper cannot delete a replacement owner's guard.
+ * The owner file is installed before the guard is published. An empty guard can only be a
+ * partially released guard, so it is safe to replace. Live owners never expire mid-recovery. */
+async function recoveryGuard(dir: string): Promise<(() => Promise<void>) | null> {
+  const owner = `${process.pid}-${randomUUID()}`;
+  const prepared = `${dir}.${owner}.tmp`;
+  await mkdir(prepared);
+  await writeFile(join(prepared, owner), "", { flag: "wx" });
+  let acquired = false;
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        // Publish an already nonempty directory. rename cannot replace another nonempty guard.
+        await rename(prepared, dir);
+        acquired = true;
+        return async () => {
+          await unlink(join(dir, owner));
+          await rmdir(dir).catch((err: NodeJS.ErrnoException) => {
+            if (err.code !== "ENOENT" && err.code !== "ENOTEMPTY") throw err;
+          });
+        };
+      } catch (err) {
+        if (!["EEXIST", "ENOTEMPTY"].includes((err as NodeJS.ErrnoException).code ?? "")) throw err;
+      }
+      const owners = await readdir(dir).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === "ENOENT") return null;
+        throw err;
+      });
+      if (!owners) continue;
+      if (owners.length === 1 && /^\d+-[0-9a-f-]{36}$/.test(owners[0]!)) {
+        if (!pidIsDead(Number(owners[0]!.split("-")[0]))) return null;
+        await unlink(join(dir, owners[0]!)).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== "ENOENT") throw err;
+        });
+      } else if (owners.length) {
+        return null;
+      }
+      await rmdir(dir).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== "ENOENT" && err.code !== "ENOTEMPTY") throw err;
+      });
+    }
+    return null;
+  } finally {
+    if (!acquired) {
+      await unlink(join(prepared, owner));
+      await rmdir(prepared);
+    }
+  }
+}
+
 /** True when the lock file names a pid that no longer exists. Unreadable or pid-less files count as held. */
 async function holderIsDead(file: string): Promise<boolean> {
   let pid: unknown;
@@ -132,6 +195,10 @@ async function holderIsDead(file: string): Promise<boolean> {
   } catch {
     return false;
   }
+  return pidIsDead(pid);
+}
+
+function pidIsDead(pid: unknown): boolean {
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
   try {
     process.kill(pid, 0);

@@ -97,7 +97,7 @@ export async function adminData(o: ServerOptions) {
       clip: e.mp4 ? `/clips/${e.mp4}` : null,
       prompt: e.prompt,
     })),
-    coverage: cities.map((c) => ({ ...c, ready: entries.filter((e) => e.city === c.id && e.state === "completed").length, of: ALL_BUCKETS.length })),
+    coverage: cities.map((c) => ({ ...c, ready: new Set(entries.filter((e) => e.city === c.id && e.state === "completed").map((e) => e.bucket)).size, of: ALL_BUCKETS.length })),
     queue: { size: o.queue?.size ?? 0, stopped: o.queue?.stoppedReason ?? null },
     generateOnMiss: o.generateOnMiss,
   };

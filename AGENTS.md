@@ -63,7 +63,7 @@ What returns a 400 at submit, at no cost: a duration other than 3 or 5, any aspe
 
 The completed job has these keys: `id`, `generation_id`, `polling_url`, `status`, `unsigned_urls`, `urls`, `usage`, `expires_at`. Statuses seen while polling: `pending`, `pending` with `queued_at_provider`, `in_progress` with `finalizing`, then `completed` (`generating` and `progress` were not seen). Two runs with seed 42 and the same inputs gave different files (PSNR 19 dB between them).
 
-Probe run on 2026-11-30 with `npm run probe`. Rerun it when OpenRouter changes the model.
+The probe ran on 2026-11-30 in [mischief-template](https://github.com/ZakKrevitt/mischief-template), which ships `npm run probe`. Run that command from the template repository when OpenRouter changes the model; this kit does not ship the probe.
 
 ## The API flow
 
