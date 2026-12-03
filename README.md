@@ -141,7 +141,6 @@ scripts/make-still.ts    a 16:9 photo from a text prompt
 scripts/test-run.ts      the demo: one 3 s rain clip of the sample square
 samples/                 the sample prompts and how the photo was made
 AGENTS.md                API facts and rules for coding agents
-DESIGN.md                the page's look
 PROMPT.md                the Copy for AI prompt
 ```
 
